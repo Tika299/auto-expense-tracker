@@ -15,14 +15,10 @@ object NotificationExtractor {
     val observedAt = Instant.now().toString()
 
     val packageName = sbn.packageName
-    val notificationKey = sbn.key
+    val notificationKey = sbn.key.orEmpty()
     val postTime = sbn.postTime
 
     if (packageName.isBlank()) {
-      return null
-    }
-
-    if (notificationKey.isBlank()) {
       return null
     }
 

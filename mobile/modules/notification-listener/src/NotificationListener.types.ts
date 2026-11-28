@@ -41,5 +41,9 @@ export type NotificationListenerNativeModule = {
 
   getWalletMappingsAsync(): Promise<WalletMappings>;
 
+  clearWalletMappingAsync(
+    source: NotificationSource,
+  ): Promise<{ source: NotificationSource; demotedCount: number }>;
+
   getQueueCountsAsync(): Promise<QueueCounts>;
 };

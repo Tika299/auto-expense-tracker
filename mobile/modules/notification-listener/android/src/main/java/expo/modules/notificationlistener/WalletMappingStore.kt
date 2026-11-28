@@ -39,6 +39,12 @@ class WalletMappingStore(
       .apply()
   }
 
+  fun clearWalletId(source: SupportedSource) {
+    check(preferences.edit().remove(walletKey(source)).commit()) {
+      "Unable to clear wallet mapping"
+    }
+  }
+
   fun getAllMappings(): Map<String, String> {
     return SupportedSource.entries
       .mapNotNull { source ->

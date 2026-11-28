@@ -7,21 +7,20 @@ object SourceMessageIdGenerator {
 
   fun generate(
     packageName: String,
-    notificationKey: String,
+    notificationKey: String?,
     postTime: Long,
   ): String {
     require(packageName.isNotBlank()) {
       "packageName must not be blank"
     }
 
-    require(notificationKey.isNotBlank()) {
-      "notificationKey must not be blank"
-    }
+    val normalizedNotificationKey =
+      notificationKey.orEmpty()
 
     val input = buildString {
       append(packageName)
       append("|")
-      append(notificationKey)
+      append(normalizedNotificationKey)
       append("|")
       append(postTime)
     }

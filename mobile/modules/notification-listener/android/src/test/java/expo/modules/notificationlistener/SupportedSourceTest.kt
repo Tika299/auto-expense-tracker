@@ -7,87 +7,44 @@ import org.junit.Test
 class SupportedSourceTest {
 
   @Test
-  fun `maps Vietcombank package exactly`() {
-    val result =
-      SupportedSource.fromPackageName(
-        "com.VCB",
-      )
-
+  fun `maps exact supported package names`() {
     assertEquals(
       SupportedSource.VIETCOMBANK,
-      result,
+      SupportedSource.fromPackageName("com.VCB"),
     )
-  }
-
-  @Test
-  fun `maps MBBank package exactly`() {
-    val result =
-      SupportedSource.fromPackageName(
-        "com.mbmobile",
-      )
-
     assertEquals(
       SupportedSource.MBBANK,
-      result,
+      SupportedSource.fromPackageName("com.mbmobile"),
     )
-  }
-
-  @Test
-  fun `maps MoMo package exactly`() {
-    val result =
-      SupportedSource.fromPackageName(
-        "com.mservice.momotransfer",
-      )
-
     assertEquals(
       SupportedSource.MOMO,
-      result,
+      SupportedSource.fromPackageName(
+        "com.mservice.momotransfer",
+      ),
     )
   }
 
   @Test
-  fun `rejects unsupported Techcombank package`() {
-    val result =
+  fun `rejects unsupported and similar package names`() {
+    assertNull(
       SupportedSource.fromPackageName(
         "com.vn.techcombank.bb.app",
-      )
-
-    assertNull(result)
-  }
-
-  @Test
-  fun `package comparison is case sensitive`() {
-    assertNull(
-      SupportedSource.fromPackageName(
-        "com.vcb",
       ),
     )
-
     assertNull(
-      SupportedSource.fromPackageName(
-        "COM.MBMOBILE",
-      ),
+      SupportedSource.fromPackageName("com.VCB.fake"),
     )
-  }
-
-  @Test
-  fun `does not trim package name`() {
-    val result =
-      SupportedSource.fromPackageName(
-        " com.VCB ",
-      )
-
-    assertNull(result)
+    assertNull(
+      SupportedSource.fromPackageName("com.vcb"),
+    )
+    assertNull(
+      SupportedSource.fromPackageName(" com.VCB "),
+    )
   }
 
   @Test
   fun `rejects empty and null package names`() {
-    assertNull(
-      SupportedSource.fromPackageName(""),
-    )
-
-    assertNull(
-      SupportedSource.fromPackageName(null),
-    )
+    assertNull(SupportedSource.fromPackageName(""))
+    assertNull(SupportedSource.fromPackageName(null))
   }
 }

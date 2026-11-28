@@ -40,6 +40,16 @@ class NotificationListenerModule : Module() {
 
         val mappingStore =
           WalletMappingStore(context)
+        val currentWalletId = mappingStore.getWalletId(source)
+
+        require(currentWalletId == null || currentWalletId == walletId) {
+          "Clear the existing wallet mapping before selecting another wallet"
+        }
+        require(mappingStore.getAllMappings().none { (mappedSource, mappedWalletId) ->
+          mappedSource != source.backendSource && mappedWalletId == walletId
+        }) {
+          "This wallet is already mapped to another source"
+        }
 
         mappingStore.setWalletId(
           source = source,
@@ -73,6 +83,31 @@ class NotificationListenerModule : Module() {
         WalletMappingStore(
           requireApplicationContext(),
         ).getAllMappings()
+      }
+
+      AsyncFunction(
+        "clearWalletMappingAsync",
+      ) { sourceValue: String ->
+        val context = requireApplicationContext()
+        val source = requireSource(sourceValue)
+        val mappingStore = WalletMappingStore(context)
+        val previousWalletId = mappingStore.getWalletId(source)
+        if (previousWalletId == null) {
+          mapOf("source" to source.backendSource, "demotedCount" to 0)
+        } else {
+          val repository = NotificationQueueRepository(context)
+          try {
+            val demotedCount = repository.demotePendingItems(
+              source = source,
+              walletId = previousWalletId,
+              updatedAt = Instant.now().toString(),
+            )
+            mappingStore.clearWalletId(source)
+            mapOf("source" to source.backendSource, "demotedCount" to demotedCount)
+          } finally {
+            repository.close()
+          }
+        }
       }
 
       AsyncFunction(

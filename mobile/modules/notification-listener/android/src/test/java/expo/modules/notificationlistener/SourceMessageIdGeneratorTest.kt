@@ -2,6 +2,7 @@ package expo.modules.notificationlistener
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SourceMessageIdGeneratorTest {
@@ -39,6 +40,22 @@ class SourceMessageIdGeneratorTest {
 
     assertEquals(first, second)
     assertEquals(64, first.length)
+    assertTrue(first.matches(Regex("^[0-9a-f]{64}$")))
+  }
+
+  @Test
+  fun `uses empty string when notification key is null`() {
+    val result =
+      SourceMessageIdGenerator.generate(
+        packageName = "com.VCB",
+        notificationKey = null,
+        postTime = 1793699279000L,
+      )
+
+    assertEquals(
+      "654d3556a6cafe910cbf213072c56129f799ce03973f3e81b7222b402cf5a9ae",
+      result,
+    )
   }
 
   @Test
