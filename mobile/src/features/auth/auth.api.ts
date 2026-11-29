@@ -52,3 +52,38 @@ export async function login(
 
   return result;
 }
+
+export type CurrentUser = {
+  id: string;
+  email: string;
+};
+
+export async function getCurrentUser(
+  accessToken: string,
+): Promise<CurrentUser> {
+  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (!baseUrl) throw new Error("Chưa cấu hình địa chỉ backend.");
+
+  const response = await fetch(`${baseUrl}/auth/me`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (response.status === 401) {
+    throw new Error("Phiên đăng nhập đã hết hạn.");
+  }
+  if (!response.ok) {
+    throw new Error(`Không xác minh được tài khoản (HTTP ${response.status}).`);
+  }
+
+  const user: unknown = await response.json();
+  if (
+    typeof user !== "object" ||
+    user === null ||
+    !("id" in user) ||
+    typeof user.id !== "string"
+  ) {
+    throw new Error("Thông tin tài khoản không hợp lệ.");
+  }
+
+  return user as CurrentUser;
+}
