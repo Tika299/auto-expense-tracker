@@ -54,13 +54,17 @@ export class ObservationsService {
       .limit(1);
 
     if (!wallet) {
-      throw new NotFoundException('Không tìm thấy ví thuộc tài khoản của bạn.');
+      throw new NotFoundException({
+        code: 'WALLET_NOT_FOUND',
+        message: 'Không tìm thấy ví thuộc tài khoản của bạn.',
+      });
     }
 
     if (wallet.isArchived) {
-      throw new BadRequestException(
-        'Ví đã được lưu trữ, không thể nhận giao dịch mới.',
-      );
+      throw new BadRequestException({
+        code: 'WALLET_ARCHIVED',
+        message: 'Ví đã được lưu trữ, không thể nhận giao dịch mới.',
+      });
     }
 
     return wallet;

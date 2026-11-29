@@ -135,7 +135,7 @@ class NotificationQueueRepository(
       }
 
     val rowId =
-      databaseHelperdatabaseHelper
+      databaseHelper
         .writableDatabase
         .insertWithOnConflict(
           NotificationQueueDatabase.TABLE_QUEUE,

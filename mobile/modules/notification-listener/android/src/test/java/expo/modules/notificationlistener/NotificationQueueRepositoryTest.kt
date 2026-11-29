@@ -10,6 +10,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.Instant
+import org.junit.Assert.assertFalse
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -204,6 +206,180 @@ class NotificationQueueRepositoryTest {
       databaseHelper.close()
     }
   }
+
+    @Test
+    fun `claimBatch only takes mapped pending items once`() {
+      val walletId = "11111111-1111-4111-8111-111111111111"
+      val mapped = capturedNotification()
+      val waiting = capturedNotification().copy(
+        sourceMessageId = "b".repeat(64),
+      )
+      val now = Instant.parse("2026-11-29T10:00:00Z")
+
+      repository.enqueue(mapped, walletId)
+      repository.enqueue(waiting, null)
+
+      val firstBatch = repository.claimBatch(limit = 20, now = now)
+
+      assertEquals(1, firstBatch.size)
+      assertEquals(mapped.sourceMessageId, firstBatch.single().sourceMessageId)
+      assertEquals(walletId, firstBatch.single().walletId)
+      assertEquals(1, firstBatch.single().attemptCount)
+      assertTrue(repository.claimBatch(limit = 20, now = now).isEmpty())
+
+      assertEquals(
+        1L,
+        repository.countByStatus()[QueueStatus.SENDING.databaseValue],
+      )
+      assertEquals(
+        1L,
+        repository.countByStatus()[QueueStatus.WAITING_WALLET.databaseValue],
+      )
+    }
+
+    @Test
+    fun `completeItem rejects old attempt and saves success`() {
+      val walletId = "11111111-1111-4111-8111-111111111111"
+      val now = Instant.parse("2026-11-29T10:00:00Z")
+
+      repository.enqueue(capturedNotification(), walletId)
+      val item = repository.claimBatch(now = now).single()
+
+      assertFalse(
+        repository.completeItem(
+          id = item.id,
+          attemptCount = 0,
+          nextStatus = QueueStatus.SENT,
+          httpStatus = 201,
+          now = now,
+        ),
+      )
+
+      assertTrue(
+        repository.completeItem(
+          id = item.id,
+          attemptCount = item.attemptCount,
+          nextStatus = QueueStatus.SENT,
+          httpStatus = 201,
+          serverObservationId = "server-observation-001",
+          now = now,
+        ),
+      )
+
+      assertEquals(
+        1L,
+        repository.countByStatus()[QueueStatus.SENT.databaseValue],
+      )
+      assertTrue(repository.claimBatch(now = now).isEmpty())
+    }
+
+    @Test
+    fun `retry item is claimed only when next attempt is due`() {
+      val walletId = "11111111-1111-4111-8111-111111111111"
+      val now = Instant.parse("2026-11-29T10:00:00Z")
+      val retryAt = now.plusSeconds(60)
+
+      repository.enqueue(capturedNotification(), walletId)
+      val firstAttempt = repository.claimBatch(now = now).single()
+
+      assertTrue(
+        repository.completeItem(
+          id = firstAttempt.id,
+          attemptCount = firstAttempt.attemptCount,
+          nextStatus = QueueStatus.RETRY_WAIT,
+          errorCode = "NETWORK_TIMEOUT",
+          nextAttemptAt = retryAt,
+          now = now,
+        ),
+      )
+
+      assertTrue(
+        repository.claimBatch(now = now.plusSeconds(59)).isEmpty(),
+      )
+
+      val secondAttempt = repository.claimBatch(now = retryAt).single()
+
+      assertEquals(2, secondAttempt.attemptCount)
+      assertEquals(
+        firstAttempt.sourceMessageId,
+        secondAttempt.sourceMessageId,
+      )
+    }
+
+    @Test
+    fun `recoverStaleSending only recovers old sending item`() {
+      val walletId = "11111111-1111-4111-8111-111111111111"
+      val now = Instant.parse("2026-11-29T10:00:00Z")
+
+      repository.enqueue(capturedNotification(), walletId)
+      val firstAttempt = repository.claimBatch(now = now).single()
+
+      assertEquals(
+        0,
+        repository.recoverStaleSending(now = now.plusSeconds(9 * 60)),
+      )
+      assertEquals(
+        1,
+        repository.recoverStaleSending(now = now.plusSeconds(11 * 60)),
+      )
+
+      val secondAttempt =
+        repository.claimBatch(now = now.plusSeconds(11 * 60)).single()
+
+      assertEquals(2, secondAttempt.attemptCount)
+
+      // Phản hồi muộn của lần gửi đầu không được ghi đè lần gửi mới.
+      assertFalse(
+        repository.completeItem(
+          id = firstAttempt.id,
+          attemptCount = firstAttempt.attemptCount,
+          nextStatus = QueueStatus.SENT,
+          httpStatus = 201,
+          now = now.plusSeconds(12 * 60),
+        ),
+      )
+
+      assertEquals(
+        1L,
+        repository.countByStatus()[QueueStatus.SENDING.databaseValue],
+      )
+    }
+
+    @Test
+    fun `resumeAuthRequired makes item ready after login`() {
+      val walletId = "11111111-1111-4111-8111-111111111111"
+      val now = Instant.parse("2026-11-29T10:00:00Z")
+
+      repository.enqueue(capturedNotification(), walletId)
+      val firstAttempt = repository.claimBatch(now = now).single()
+
+      assertTrue(
+        repository.completeItem(
+          id = firstAttempt.id,
+          attemptCount = firstAttempt.attemptCount,
+          nextStatus = QueueStatus.AUTH_REQUIRED,
+          httpStatus = 401,
+          errorCode = "AUTH_REQUIRED",
+          now = now,
+        ),
+      )
+
+      assertTrue(repository.claimBatch(now = now).isEmpty())
+
+      assertEquals(
+        1,
+        repository.resumeAuthRequired(now = now.plusSeconds(60)),
+      )
+
+      val secondAttempt =
+        repository.claimBatch(now = now.plusSeconds(60)).single()
+
+      assertEquals(2, secondAttempt.attemptCount)
+      assertEquals(
+        firstAttempt.sourceMessageId,
+        secondAttempt.sourceMessageId,
+      )
+    }
 
   private fun capturedNotification():
     CapturedNotification {

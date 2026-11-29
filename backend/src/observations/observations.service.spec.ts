@@ -1,7 +1,4 @@
-import {
-  NotFoundException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { UnprocessableEntityException } from '@nestjs/common';
 import { jest } from '@jest/globals';
 import { ObservationsService } from './observations.service';
 import { CreateObservationDto } from './dto/create-observation.dto';
@@ -301,9 +298,21 @@ describe('ObservationsService', () => {
   it('rejects a wallet that does not belong to the authenticated user', async () => {
     db.select.mockReturnValueOnce(queryChain([]));
 
-    await expect(service.create(userId, validDto)).rejects.toBeInstanceOf(
-      NotFoundException,
+    await expect(service.create(userId, validDto)).rejects.toMatchObject({
+      response: { code: 'WALLET_NOT_FOUND' },
+    });
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an archived wallet with a stable code', async () => {
+    db.select.mockReturnValueOnce(
+      queryChain([{ id: walletId, isArchived: true }]),
     );
+
+    await expect(service.create(userId, validDto)).rejects.toMatchObject({
+      response: { code: 'WALLET_ARCHIVED' },
+    });
+
     expect(db.insert).not.toHaveBeenCalled();
   });
 

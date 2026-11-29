@@ -56,6 +56,57 @@ describe('Rule Engine pipeline (e2e)', () => {
     return response.body as { id: string };
   }
 
+  it('returns stable codes for invalid payload and unusable wallets', async () => {
+    const owner = await registerUser('observation-errors-owner');
+    const other = await registerUser('observation-errors-other');
+    const ownWallet = await createWallet(owner.token, 'Owner VCB', 'BANK');
+    const foreignWallet = await createWallet(other.token, 'Other VCB', 'BANK');
+
+    const payload = {
+      walletId: ownWallet.id,
+      source: 'VIETCOMBANK',
+      channel: 'ANDROID_NOTIFICATION',
+      rawText:
+        'Số dư TK VCB 9000000001 +80,000 VND lúc 14-10-2026 12:47:59. Số dư 1,159,903 VND. Ref 9000TPBVI0000001.NGUYEN VAN A chuyen khoan nhanh qua Zalo.20261014.124758.90000000001.NGUYEN VAN A.970423',
+      rawPayload: { test: true },
+      observedAt: '2026-10-14T12:48:00+07:00',
+    };
+
+    const invalid = await request(app.getHttpServer())
+      .post('/api/v1/observations')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ ...payload, rawText: 123 })
+      .expect(400);
+    expect(invalid.body.code).toBe('INVALID_PAYLOAD');
+    expect(invalid.body.fields).toContain('rawText');
+
+    const foreign = await request(app.getHttpServer())
+      .post('/api/v1/observations')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ ...payload, walletId: foreignWallet.id })
+      .expect(404);
+    expect(foreign.body.code).toBe('WALLET_NOT_FOUND');
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/wallets/${ownWallet.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ isArchived: true })
+      .expect(200);
+
+    const archived = await request(app.getHttpServer())
+      .post('/api/v1/observations')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send(payload)
+      .expect(400);
+    expect(archived.body.code).toBe('WALLET_ARCHIVED');
+
+    const observations = await request(app.getHttpServer())
+      .get('/api/v1/observations')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(200);
+    expect(observations.body).toEqual([]);
+  });
+
   it('deduplicates an observation by sourceMessageId', async () => {
     const { token } = await registerUser('dedup');
     const wallet = await createWallet(token, 'VCB E2E', 'BANK');

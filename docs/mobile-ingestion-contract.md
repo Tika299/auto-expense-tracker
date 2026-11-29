@@ -2,7 +2,7 @@
 
 Version: 1
 Status: Approved
-Last updated: 2026-11-09
+Last updated: 2026-11-29
 
 ## 1. Supported Android packages
 
@@ -58,6 +58,16 @@ Last updated: 2026-11-09
 - `notificationTime` must be created with `Instant.ofEpochMilli(sbn.postTime).toString()`.
 - `observedAt` must be created once when captured using `Instant.now().toString()`.
 - The top-level `observedAt` and `rawPayload.observedAt` must use the exact same timestamp value.
+
+### Response của POST /observations
+
+- 201, duplicate: false: backend đã tạo observation và transaction. pendingReview: true nghĩa là giao dịch còn chờ người dùng duyệt.
+- 201, duplicate: true, stage: "OBSERVATION": thông báo này đã được lưu trước đó; không gửi lại. Kiểm tra observation.status vì bản đã lưu có thể là REJECTED.
+- 201, duplicate: true, stage: "TRANSACTION": thông báo mới trùng một giao dịch đã có; dùng canonicalTransactionId, không tạo thêm khoản thu hoặc chi.
+- 422, code: "UNSUPPORTED_FORMAT": backend đã lưu observation với trạng thái REJECTED; ứng dụng đặt DELIVERED_REJECTED và dừng gửi lại.
+- 404, code: `WALLET_NOT_FOUND`: ví không tồn tại hoặc không thuộc tài khoản đang đăng nhập; giữ thông báo và chuyển về `WAITING_WALLET` để chọn ví đúng.
+- 400, code: `WALLET_ARCHIVED`: ví đã lưu trữ; giữ thông báo và chuyển về `WAITING_WALLET` để chọn ví khác.
+- 400, code: `INVALID_PAYLOAD`: request không hợp lệ; chuyển về `DEAD_LETTER` để kiểm tra, không tự gửi lại vô hạn.
 
 ## 4. `sourceMessageId` generation
 
@@ -115,17 +125,17 @@ If no mapping exists:
 
 ## 8. Offline SQLite queue states & Retry policy
 
-| Queue Status         | Meaning                                                                    |
-| -------------------- | -------------------------------------------------------------------------- |
-| `PENDING`            | Captured and mapped to a wallet, ready to send                             |
-| `WAITING_WALLET`     | Source has not been mapped to a wallet yet (or HTTP 404 on wallet)         |
-| `SENDING`            | Request currently in flight                                                |
-| `RETRY_WAIT`         | Network failure or HTTP error, waiting for backoff retry                   |
-| `AUTH_REQUIRED`      | Received HTTP 401, waiting for user re-authentication                      |
-| `SENT`               | HTTP 201 with `duplicate: false`                                           |
-| `SENT_DUPLICATE`     | HTTP 201 with `duplicate: true` (treated as success, stop retrying)        |
-| `DELIVERED_REJECTED` | HTTP 422 `UNSUPPORTED_FORMAT` (saved on server as REJECTED, stop retrying) |
-| `DEAD_LETTER`        | HTTP 400 malformed payload, requires manual inspection                     |
+| Queue Status         | Meaning                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `PENDING`            | Captured and mapped to a wallet, ready to send                                                  |
+| `WAITING_WALLET`     | Chưa gắn ví, hoặc API trả `WALLET_NOT_FOUND` / `WALLET_ARCHIVED`                                |
+| `SENDING`            | Request currently in flight                                                                     |
+| `RETRY_WAIT`         | Network failure or HTTP error, waiting for backoff retry                                        |
+| `AUTH_REQUIRED`      | Received HTTP 401, waiting for user re-authentication                                           |
+| `SENT`               | HTTP 201 with `duplicate: false`                                                                |
+| `SENT_DUPLICATE`     | HTTP 201 with `duplicate: true` and `observation.status` not `REJECTED`; stop retrying          |
+| `DELIVERED_REJECTED` | HTTP 422 `UNSUPPORTED_FORMAT`, or HTTP 201 duplicate of a `REJECTED` observation; stop retrying |
+| `DEAD_LETTER`        | API trả `INVALID_PAYLOAD`; cần kiểm tra dữ liệu hoặc sửa client                                 |
 
 ### Queue recovery rules
 
@@ -140,7 +150,7 @@ If no mapping exists:
 - **Network timeout / HTTP 500–599:** Move to `RETRY_WAIT`.
 - **Backoff mechanism:** Calculate the retry delay using
   `min(30 seconds × 2^(attemptCount - 1), 1 hour)`.
-- **Non-retriable errors:** HTTP 400 (Bad Request) and HTTP 422 (Unprocessable Entity) must **not** be retried automatically (moved to `DEAD_LETTER` or `DELIVERED_REJECTED`).
+- **Non-retriable errors:** `WALLET_NOT_FOUND` and `WALLET_ARCHIVED` move to `WAITING_WALLET` until the user selects a valid wallet; `INVALID_PAYLOAD` moves to `DEAD_LETTER` for inspection; `UNSUPPORTED_FORMAT` moves to `DELIVERED_REJECTED`. None of these states is retried automatically before its required action.
 
 ## 9. Privacy and logging
 
