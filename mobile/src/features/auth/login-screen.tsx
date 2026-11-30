@@ -12,16 +12,26 @@ import NotificationListener from "../../../modules/notification-listener/src/Not
 import { getCurrentUser, login } from "./auth.api";
 import { getQueueOwnerId, saveQueueOwnerId } from "./queue-owner";
 import { saveAccessToken } from "./token-store";
+import { fetchWallets } from "../wallet-mapping/wallet.api";
 
 type Props = {
   onLoggedIn: () => void;
+  notice?: string | null;
 };
 
-export default function LoginScreen({ onLoggedIn }: Props) {
+type PendingLegacyLogin = {
+  userId: string;
+  email: string;
+  accessToken: string;
+};
+
+export default function LoginScreen({ onLoggedIn, notice }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingLegacyLogin, setPendingLegacyLogin] =
+    useState<PendingLegacyLogin | null>(null);
 
   async function handleLogin() {
     if (!email.trim() || !password) {
@@ -60,10 +70,25 @@ export default function LoginScreen({ onLoggedIn }: Props) {
           Object.keys(mappings).length > 0;
 
         if (hasLocalData) {
-          throw new Error(
-            "Điện thoại đã có thông báo hoặc ví được liên kết. " +
-              "Cần xác nhận chủ sở hữu dữ liệu cũ ở bước 4 trước khi đăng nhập.",
+          const wallets = await fetchWallets(result.accessToken);
+
+          const hasUnknownWallet = Object.values(mappings).some(
+            (walletId) => !wallets.some((wallet) => wallet.id === walletId),
           );
+
+          if (hasUnknownWallet) {
+            throw new Error(
+              "Có ví đã liên kết trên điện thoại không thuộc tài khoản này. " +
+                "Hãy đăng nhập đúng tài khoản đã sử dụng trước đó.",
+            );
+          }
+
+          setPendingLegacyLogin({
+            userId: user.id,
+            email: user.email,
+            accessToken: result.accessToken,
+          });
+          return;
         }
 
         await saveQueueOwnerId(user.id);
@@ -80,11 +105,59 @@ export default function LoginScreen({ onLoggedIn }: Props) {
     }
   }
 
+  async function confirmLegacyLogin() {
+    const pending = pendingLegacyLogin;
+    if (!pending) return;
+
+    setBusy(true);
+    setErrorMessage(null);
+
+    try {
+      // Kiểm tra lại vì token có thể đã hết hạn lúc người dùng đọc màn hình.
+      const user = await getCurrentUser(pending.accessToken);
+      if (user.id !== pending.userId) {
+        throw new Error("Tài khoản xác nhận không khớp.");
+      }
+
+      const ownerId = await getQueueOwnerId();
+      if (ownerId && ownerId !== user.id) {
+        throw new Error("Hàng đợi đã thuộc tài khoản khác.");
+      }
+
+      // Kiểm tra lại ánh xạ ví ngay trước khi nhận dữ liệu cũ.
+      const mappings = await NotificationListener.getWalletMappingsAsync();
+      const wallets = await fetchWallets(pending.accessToken);
+      const hasUnknownWallet = Object.values(mappings).some(
+        (walletId) => !wallets.some((wallet) => wallet.id === walletId),
+      );
+
+      if (hasUnknownWallet) {
+        throw new Error(
+          "Ví đã liên kết không thuộc tài khoản này. Không thể xác nhận.",
+        );
+      }
+
+      await saveQueueOwnerId(user.id);
+      await saveAccessToken(pending.accessToken);
+      setPendingLegacyLogin(null);
+      onLoggedIn();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Không thể xác nhận dữ liệu cũ.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Đăng nhập</Text>
       <Text style={styles.description}>
         Đăng nhập bằng tài khoản Auto Expense Tracker.
+        {notice ? <Text style={styles.error}>{notice}</Text> : null}
       </Text>
 
       <TextInput
@@ -112,8 +185,32 @@ export default function LoginScreen({ onLoggedIn }: Props) {
 
       {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
 
+      {pendingLegacyLogin ? (
+        <View style={{ gap: 12 }}>
+          <Text style={styles.description}>
+            Điện thoại đang lưu thông báo và liên kết ví. Xác nhận toàn bộ dữ
+            liệu đang lưu thuộc tài khoản {pendingLegacyLogin.email}?
+          </Text>
+
+          <Pressable
+            disabled={busy}
+            onPress={() => void confirmLegacyLogin()}
+            style={[styles.button, busy && styles.disabled]}
+          >
+            <Text style={styles.buttonText}>Đúng, dùng tài khoản này</Text>
+          </Pressable>
+
+          <Pressable
+            disabled={busy}
+            onPress={() => setPendingLegacyLogin(null)}
+          >
+            <Text style={styles.description}>Hủy, chọn tài khoản khác</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <Pressable
-        disabled={busy}
+        disabled={busy || pendingLegacyLogin !== null}
         onPress={() => {
           void handleLogin();
         }}

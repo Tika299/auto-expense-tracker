@@ -58,6 +58,13 @@ export type CurrentUser = {
   email: string;
 };
 
+export class AuthRequiredError extends Error {
+  constructor() {
+    super("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.");
+    this.name = "AuthRequiredError";
+  }
+}
+
 export async function getCurrentUser(
   accessToken: string,
 ): Promise<CurrentUser> {
@@ -69,7 +76,7 @@ export async function getCurrentUser(
   });
 
   if (response.status === 401) {
-    throw new Error("Phiên đăng nhập đã hết hạn.");
+    throw new AuthRequiredError();
   }
   if (!response.ok) {
     throw new Error(`Không xác minh được tài khoản (HTTP ${response.status}).`);

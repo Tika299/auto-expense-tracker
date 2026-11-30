@@ -9,14 +9,16 @@ export class SessionExpiredError extends Error {
     }
 }
 
-export async function fetchWallets(): Promise<Wallet[]> {
+export async function fetchWallets(
+    accessTokenOverride?: string,
+): Promise<Wallet[]> {
     const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
 
     if (!baseUrl) {
         throw new Error("Chưa cấu hình địa chỉ backend.");
     }
 
-    const accessToken = await getAccessToken();
+    const accessToken = accessTokenOverride ?? (await getAccessToken());
 
     if (!accessToken) {
         throw new SessionExpiredError();
