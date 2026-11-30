@@ -49,7 +49,7 @@ const cases: Case[] = [
   {
     name: "Techcombank OUT có đầy đủ trường",
     input: {
-      source: "TECHCOMBANK",
+      source: "MBBANK",
       channel: "ANDROID_NOTIFICATION",
       rawText:
         "Techcombank: TK 9000000002 -275.000 VND ngày 30/10/2026 11:22:33. Số dư 9.999.999 VND. Người nhận: CUA HANG ABC. Mã tham chiếu: FT26303ABC",
@@ -68,7 +68,7 @@ const cases: Case[] = [
   {
     name: "Techcombank IN fallback observedAt",
     input: {
-      source: "TECHCOMBANK",
+      source: "MBBANK",
       channel: "EMAIL",
       rawText:
         "Techcombank thông báo tài khoản 9000000002 +2,000,000 VND. Nội dung giao dịch: NGUYEN VAN A CHUYEN TIEN",
