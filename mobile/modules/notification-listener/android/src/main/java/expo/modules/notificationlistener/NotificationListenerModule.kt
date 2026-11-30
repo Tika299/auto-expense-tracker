@@ -110,6 +110,73 @@ class NotificationListenerModule : Module() {
         }
       }
 
+      AsyncFunction("claimQueueBatchAsync") { limit: Int ->
+        require(limit in 1..20) { "limit must be between 1 and 20" }
+
+        val repository = NotificationQueueRepository(requireApplicationContext())
+        try {
+          repository.claimBatch(limit).map { item ->
+            mapOf(
+              "id" to item.id,
+              "sourceMessageId" to item.sourceMessageId,
+              "source" to item.source,
+              "channel" to item.channel,
+              "walletId" to item.walletId,
+              "rawText" to item.rawText,
+              "rawPayloadJson" to item.rawPayloadJson,
+              "observedAt" to item.observedAt,
+              "attemptCount" to item.attemptCount,
+            )
+          }
+        } finally {
+          repository.close()
+        }
+      }.runOnQueue(Queues.DEFAULT)
+
+      AsyncFunction("completeQueueItemAsync") {
+        id: Long, attemptCount: Int, outcome: QueueCompletionOutcome ->
+
+        require(id > 0) { "id must be positive" }
+        require(attemptCount > 0) { "attemptCount must be positive" }
+
+        val nextStatus = QueueStatus.entries.firstOrNull {
+          it.databaseValue == outcome.status
+        } ?: throw IllegalArgumentException("Invalid queue status")
+
+        val repository = NotificationQueueRepository(requireApplicationContext())
+        try {
+          repository.completeItem(
+            id = id,
+            attemptCount = attemptCount,
+            nextStatus = nextStatus,
+            httpStatus = outcome.httpStatus,
+            errorCode = outcome.errorCode,
+            serverObservationId = outcome.serverObservationId,
+            nextAttemptAt = outcome.nextAttemptAt?.let(Instant::parse),
+          )
+        } finally {
+          repository.close()
+        }
+      }.runOnQueue(Queues.DEFAULT)
+
+      AsyncFunction("recoverStaleSendingAsync") {
+        val repository = NotificationQueueRepository(requireApplicationContext())
+        try {
+          repository.recoverStaleSending()
+        } finally {
+          repository.close()
+        }
+      }.runOnQueue(Queues.DEFAULT)
+
+      AsyncFunction("resumeAuthRequiredAsync") {
+        val repository = NotificationQueueRepository(requireApplicationContext())
+        try {
+          repository.resumeAuthRequired()
+        } finally {
+          repository.close()
+        }
+      }.runOnQueue(Queues.DEFAULT)
+
       AsyncFunction(
         "getQueueCountsAsync",
       ) {

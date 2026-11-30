@@ -21,6 +21,39 @@ export type SetWalletMappingResult = {
   promotedCount: number;
 };
 
+export type QueuedObservation = {
+  id: number;
+  attemptCount: number;
+  walletId: string;
+  source: NotificationSource;
+  channel: "ANDROID_NOTIFICATION";
+  sourceMessageId: string;
+  rawText: string;
+  rawPayloadJson: string;
+  observedAt: string;
+};
+
+type QueueCompletionFields = {
+  httpStatus?: number | null;
+  errorCode?: string | null;
+  serverObservationId?: string | null;
+};
+
+export type QueueCompletionOutcome = QueueCompletionFields &
+  (
+    | {
+      status: "RETRY_WAIT";
+      nextAttemptAt: string;
+    }
+    | {
+      status: Exclude<
+        NotificationQueueStatus,
+        "PENDING" | "SENDING" | "RETRY_WAIT"
+      >;
+      nextAttemptAt?: null;
+    }
+  );
+
 export type NotificationListenerNativeModule = {
   getModuleName(): string;
 
@@ -46,4 +79,16 @@ export type NotificationListenerNativeModule = {
   ): Promise<{ source: NotificationSource; demotedCount: number }>;
 
   getQueueCountsAsync(): Promise<QueueCounts>;
+
+  claimQueueBatchAsync(limit: number): Promise<QueuedObservation[]>;
+
+  completeQueueItemAsync(
+    id: number,
+    attemptCount: number,
+    outcome: QueueCompletionOutcome,
+  ): Promise<boolean>;
+
+  recoverStaleSendingAsync(): Promise<number>;
+
+  resumeAuthRequiredAsync(): Promise<number>;
 };
