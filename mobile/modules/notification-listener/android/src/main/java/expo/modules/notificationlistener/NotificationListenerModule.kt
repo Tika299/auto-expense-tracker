@@ -6,6 +6,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.time.Instant
 import java.util.UUID
 import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.exception.CodedException
+import java.time.format.DateTimeParseException
 
 class NotificationListenerModule : Module() {
 
@@ -111,7 +113,13 @@ class NotificationListenerModule : Module() {
       }
 
       AsyncFunction("claimQueueBatchAsync") { limit: Int ->
-        require(limit in 1..20) { "limit must be between 1 and 20" }
+        if (limit !in 1..20) {
+          throw CodedException(
+            "ERR_QUEUE_INVALID_LIMIT",
+            "limit must be between 1 and 20",
+            null,
+          )
+        }
 
         val repository = NotificationQueueRepository(requireApplicationContext())
         try {
@@ -135,13 +143,64 @@ class NotificationListenerModule : Module() {
 
       AsyncFunction("completeQueueItemAsync") {
         id: Long, attemptCount: Int, outcome: QueueCompletionOutcome ->
-
-        require(id > 0) { "id must be positive" }
-        require(attemptCount > 0) { "attemptCount must be positive" }
+        if (id <= 0 || attemptCount <= 0) {
+          throw CodedException(
+            "ERR_QUEUE_INVALID_ARGUMENT",
+            "id and attemptCount must be positive",
+            null,
+          )
+        }
 
         val nextStatus = QueueStatus.entries.firstOrNull {
           it.databaseValue == outcome.status
-        } ?: throw IllegalArgumentException("Invalid queue status")
+        }
+
+        val allowedStatuses = setOf(
+          QueueStatus.RETRY_WAIT,
+          QueueStatus.AUTH_REQUIRED,
+          QueueStatus.WAITING_WALLET,
+          QueueStatus.SENT,
+          QueueStatus.SENT_DUPLICATE,
+          QueueStatus.DELIVERED_REJECTED,
+          QueueStatus.DEAD_LETTER,
+        )
+
+        if (nextStatus == null || nextStatus !in allowedStatuses) {
+          throw CodedException(
+            "ERR_QUEUE_INVALID_STATUS",
+            "Invalid completion status",
+            null,
+          )
+        }
+
+        val retryTimeText = outcome.nextAttemptAt
+        if (nextStatus == QueueStatus.RETRY_WAIT && retryTimeText.isNullOrBlank()) {
+          throw CodedException(
+            "ERR_QUEUE_RETRY_TIME_REQUIRED",
+            "RETRY_WAIT requires nextAttemptAt",
+            null,
+          )
+        }
+
+        if (nextStatus != QueueStatus.RETRY_WAIT && retryTimeText != null) {
+          throw CodedException(
+            "ERR_QUEUE_UNEXPECTED_RETRY_TIME",
+            "nextAttemptAt is only valid for RETRY_WAIT",
+            null,
+          )
+        }
+
+        val retryAt = retryTimeText?.let {
+          try {
+            Instant.parse(it)
+          } catch (error: DateTimeParseException) {
+            throw CodedException(
+              "ERR_QUEUE_INVALID_RETRY_TIME",
+              "nextAttemptAt must be an ISO 8601 timestamp",
+              error,
+            )
+          }
+        }
 
         val repository = NotificationQueueRepository(requireApplicationContext())
         try {
@@ -152,7 +211,7 @@ class NotificationListenerModule : Module() {
             httpStatus = outcome.httpStatus,
             errorCode = outcome.errorCode,
             serverObservationId = outcome.serverObservationId,
-            nextAttemptAt = outcome.nextAttemptAt?.let(Instant::parse),
+            nextAttemptAt = retryAt,
           )
         } finally {
           repository.close()
